@@ -39,3 +39,12 @@ todos atendidos (ver `tests/audit-regressions.test.ts` y commit "Ciclo 2"):
 
 ## Pendiente de auditar en dispositivo
 Ver `docs/TEST_RESULTS.md` § No verificado aún.
+
+## Ciclo 4 — prueba de humo del paquete construido
+Se ejecutó el HTML de la vista previa (el paquete real, minificado) en un DOM y se recorrieron
+las 11 pantallas y la captura rápida. Hallazgos:
+- **Carrera al iniciar:** si el almacenamiento respondía antes de que la interfaz se suscribiera,
+  la app se quedaba en la pantalla de carga. Corregido con un contador de versión en el store.
+- **`structuredClone`** no existe antes de iOS 15.4: se agregó respaldo JSON (los datos son JSON puro).
+- **Respaldo olvidado:** recordatorio en Inicio a los 14 días sin respaldo.
+La prueba de humo quedó integrada en `npm run check`.

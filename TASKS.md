@@ -8,7 +8,6 @@
 - [ ] Editar movimientos complejos (gasto dividido, compra/venta, pago de crédito) desde la UI; hoy se pueden ver y eliminar.
 - [ ] Captura de gasto dividido desde la interfaz (el dominio ya lo soporta: `buildSplitExpense`).
 - [ ] Editar el saldo inicial de una cuenta existente (hoy: conciliar).
-- [ ] Recordatorio de respaldo en Inicio si pasan más de 14 días.
 - [ ] Reglas de categorización automática al importar CSV.
 - [ ] Playwright + WebKit en un entorno con navegador; capturas de regresión visual.
 - [ ] Métodos de pago (el campo existe en el modelo; falta selector en la captura).
@@ -21,4 +20,5 @@
 - [x] Interfaz completa: Inicio, Movimientos, Cuentas (tarjetas, créditos, conciliación), Inversiones, Presupuestos, Metas, Análisis, Planeación, Recurrentes, Categorías, Ajustes; bloqueo; modo privado; claro/oscuro.
 - [x] PWA: manifest, íconos, service worker generado, CSP.
 - [x] Auditoría independiente: 18 hallazgos corregidos con pruebas de regresión.
-- [x] Vista previa en un solo HTML como artefacto privado.
+- [x] Vista previa en un solo HTML como artefacto privado, con prueba de humo en `npm run check`.
+- [x] Recordatorio de respaldo en Inicio (14 días).

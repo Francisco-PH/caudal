@@ -34,6 +34,8 @@ duplicaban. Instantáneas diarias expulsaban las protectoras (comparación UTC v
 Respaldo malformado podía dejar la app en blanco → validación total + ErrorBoundary.
 
 ## Lecciones
+- Probar el paquete construido, no solo el código fuente: la prueba de humo del HTML minificado
+  encontró una carrera init/suscripción y la falta de structuredClone que las pruebas unitarias no veían.
 - Una auditoría independiente con probes numéricos encontró 18 problemas reales tras 76 pruebas
   verdes: las pruebas cubrían lo que se diseñó, no los flujos de alta reales. Probar flujos de
   onboarding con fechas reales (corte ya pasado, crédito a mitad de plazo).
