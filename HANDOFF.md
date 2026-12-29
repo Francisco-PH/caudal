@@ -1,6 +1,6 @@
 # HANDOFF — estado para continuar
 
-**Fecha:** 29-dic-2026 · **Versión:** 0.1.0 · **Estado:** funcional, probado, sin publicar.
+**Fecha:** 29-dic-2026 · **Versión:** 0.1.0 · **Estado:** funcional, probado y publicado en https://francisco-ph.github.io/caudal/ (GitHub Pages, repositorio público Francisco-PH/caudal; cada push a main corre `npm run check` y publica).
 
 ## Dónde está todo
 - Repositorio git completo: `/mnt/project-files/finance-app/caudal.bundle`
@@ -23,7 +23,7 @@ Todo lo listado en ROADMAP F1. 87 pruebas: dominio, persistencia IndexedDB y flu
 ## Limitaciones conocidas (honestas)
 1. **Sin verificación en iPhone real todavía.** No hubo navegador disponible en el entorno de
    desarrollo; la UI se probó en happy-dom. Falta inspección visual, instalación y modo sin conexión.
-2. **No está publicada.** Para instalarla en iOS necesita un hosting HTTPS; es decisión del usuario.
+2. **Publicada sin verificación en dispositivo.** El despliegue está confirmado por GitHub y se leyeron index, manifest, sw.js y el JS publicados; falta abrirla e instalarla en un iPhone.
 3. **Precios de inversión manuales.** Sin cotizaciones automáticas (D-006).
 4. **Datos en un solo dispositivo.** Sin sincronización; el respaldo es manual (compartir → Archivos).
    iOS borra los datos si se elimina la app de la pantalla de inicio.
@@ -34,6 +34,5 @@ Todo lo listado en ROADMAP F1. 87 pruebas: dominio, persistencia IndexedDB y flu
 9. En la vista previa como artefacto: no se guarda, no exporta y no se instala (limitaciones del visor).
 
 ## Próximos pasos
-1. Usuario elige hosting (recomendado Cloudflare Pages, gratis) y autoriza publicar `dist/`.
-2. Instalar en el iPhone y recorrer `docs/TEST_RESULTS.md` § No verificado aún; ajustar detalles visuales.
+1. Instalar en el iPhone y recorrer `docs/TEST_RESULTS.md` § No verificado aún; ajustar detalles visuales.
 3. Continuar `TASKS.md` § Pendientes.

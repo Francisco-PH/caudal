@@ -1,7 +1,6 @@
 # TASKS
 
 ## Bloqueadas (necesitan al usuario)
-- [ ] Publicar `dist/` en un hosting HTTPS e instalar en el iPhone — espera decisión del usuario (ver `docs/DEPLOY.md`).
 - [ ] Verificación en iPhone real (lista en `docs/TEST_RESULTS.md` § No verificado aún).
 
 ## Pendientes (siguiente fase, ver ROADMAP F2)
@@ -14,6 +13,7 @@
 - [ ] Cetes: estimar precio con tasa de colocación y días por vencer.
 
 ## Completadas (v0.1)
+- [x] Publicada en GitHub Pages con despliegue automático tras `npm run check`.
 - [x] Harness: AGENTS, CLAUDE, MEMORY, ROADMAP, TASKS, ARCHITECTURE, DESIGN, DECISIONS, HANDOFF; `npm run check`; `scripts/persist.sh`.
 - [x] Dominio contable de partida doble con pruebas (87).
 - [x] IndexedDB atómico con migraciones e instantáneas; respaldo JSON/cifrado/CSV; importación CSV.
