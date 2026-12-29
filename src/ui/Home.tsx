@@ -70,6 +70,7 @@ export function Home(p: { onAdd: () => void; onNewAccount: () => void }) {
     <div class="page">
       <div class="topbar">
         <div>
+          <h1 class="sr">Inicio</h1>
           <div class="eyebrow">{formatDate(t, 'long')}</div>
         </div>
         {eye}
