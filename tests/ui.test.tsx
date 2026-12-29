@@ -170,7 +170,8 @@ describe('flujo completo en la interfaz', () => {
     await type(fieldInput('Nuevo código'), '135790');
     await type(fieldInput('Confirma'), '135790');
     await click(byText('Guardar', '.sheet header button'));
-    await flush(20);
+    // PBKDF2 tarda; espera hasta 5 s sin depender del tiempo exacto
+    for (let i = 0; i < 100 && !store.ds.settings.lockEnabled; i++) await act(async () => { await new Promise((r) => setTimeout(r, 50)); });
     expect(store.ds.settings.lockEnabled).toBe(true);
     expect(store.ds.settings.lockHash).toBeTruthy();
     expect(JSON.stringify(store.ds.settings)).not.toContain('135790');

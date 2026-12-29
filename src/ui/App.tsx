@@ -2,6 +2,7 @@ import { useEffect, useState } from 'preact/hooks';
 import { store, useStore } from '../state/store';
 import { AccountDetail, AccountForm, Accounts } from './Accounts';
 import { Activity } from './Activity';
+import { ErrorBoundary } from './ErrorBoundary';
 import { Home } from './Home';
 import { Investments } from './Investments';
 import { Icon, Toaster, useRoute } from './kit';
@@ -89,7 +90,9 @@ export function App() {
       {s.status.storageKind === 'memory' && (
         <div class="page"><div class="banner"><span>⚠︎</span><span>Modo vista previa: este entorno no permite guardar datos y se perderán al cerrar.</span></div></div>
       )}
-      <main key={route.join('/')}>{screen}</main>
+      <main key={route.join('/')}>
+        <ErrorBoundary resetKey={route.join('/')}>{screen}</ErrorBoundary>
+      </main>
       <div class="tabbar">
         <nav aria-label="Secciones">
           {TABS.map(([k, label, I]) =>

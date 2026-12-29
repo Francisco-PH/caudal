@@ -154,9 +154,14 @@ describe('respaldo e importación', () => {
     const bank = ds.accounts.find((a) => a.kind === 'checking')!;
     const csv = 'Fecha;Descripción;Importe;Categoría\n03/12/2026;Farmacia;-245.50;Farmacia\n04/12/2026;Reembolso;1,200.00;\n04/12/2026;Reembolso;1,200.00;\nmala;x;1\n';
     const res = importStatementCsv(csv, bank, ds);
-    expect(res.transactions).toHaveLength(2);
-    expect(res.skipped.map((s) => s.reason)).toEqual(['posible duplicado', 'fecha inválida']);
+    // dos abonos idénticos en el mismo archivo son legítimos
+    expect(res.transactions).toHaveLength(3);
+    expect(res.skipped.map((s) => s.reason)).toEqual(['fecha inválida']);
     ds.transactions.push(...res.transactions);
+    // importar de nuevo el mismo archivo no duplica nada
+    const again = importStatementCsv(csv, bank, ds);
+    expect(again.transactions).toHaveLength(0);
+    expect(again.skipped.filter((s) => s.reason === 'posible duplicado')).toHaveLength(3);
     expect(checkIntegrity(ds).filter((i) => i.level === 'error')).toEqual([]);
     expect(flows(ds, '2026-12-03', '2026-12-04').expense).toBeGreaterThanOrEqual(245_50);
   });

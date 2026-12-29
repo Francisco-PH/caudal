@@ -44,13 +44,15 @@ export const IVA_RATE = 0.16;
 /** Tabla de amortización. El último pago ajusta el residuo para dejar saldo exactamente en cero. */
 export function amortizationSchedule(principal: Minor, annualRatePct: number, months: number, o: AmortOptions = {}): AmortRow[] {
   const r = annualRatePct / 100 / 12;
-  const basePay = o.payment ?? monthlyPayment(principal, annualRatePct, months);
+  // Con IVA, la práctica en México es un pago nivelado calculado a la tasa × 1.16, de modo que
+  // capital + interés + IVA es constante (salvo el ajuste del último pago).
+  const basePay = o.payment ?? monthlyPayment(principal, annualRatePct * (o.ivaOnInterest ? 1 + IVA_RATE : 1), months);
   const rows: AmortRow[] = [];
   let bal = principal;
   for (let n = 1; bal > 0 && n <= months * 3; n++) {
     const interest = Math.round(bal * r);
     const iva = o.ivaOnInterest ? Math.round(interest * IVA_RATE) : 0;
-    let principalPart = basePay - interest + (o.extraMonthly ?? 0);
+    let principalPart = basePay - interest - iva + (o.extraMonthly ?? 0);
     if (principalPart <= 0 && r > 0) throw new RangeError('El pago no cubre los intereses');
     // El último pago (o uno que ya cubre el saldo) liquida exactamente el residuo.
     if (principalPart >= bal || (n === months && !o.extraMonthly && o.payment === undefined)) principalPart = bal;

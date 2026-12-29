@@ -32,6 +32,10 @@ export interface Snapshot {
   data: Omit<DataSet, 'settings'> & { settings: Settings };
 }
 
+export function isAutoSnapshot(reason: string): boolean {
+  return reason.startsWith('Automático');
+}
+
 export interface Storage {
   kind: 'indexeddb' | 'memory';
   loadAll(): Promise<DataSet>;
@@ -135,9 +139,12 @@ export function idbStorage(db: IDBDatabase): Storage {
       const tx = db.transaction(['snapshots'], 'readwrite');
       const st = tx.objectStore('snapshots');
       st.put({ id: new Date().toISOString(), reason, data: structuredClone(ds) } satisfies Snapshot);
-      const keys = (await req(st.getAllKeys())) as string[];
-      keys.sort();
-      for (const k of keys.slice(0, Math.max(0, keys.length - keep))) st.delete(k);
+      // las automáticas rotan entre sí; las protectoras (antes de importar/borrar) rotan aparte,
+      // para que las diarias nunca expulsen un punto de retorno antes de una operación destructiva
+      const all = (await req(st.getAll())) as Snapshot[];
+      const auto = isAutoSnapshot(reason);
+      const same = all.filter((s) => isAutoSnapshot(s.reason) === auto).map((s) => s.id).sort();
+      for (const k of same.slice(0, Math.max(0, same.length - keep))) st.delete(k);
       await done(tx);
     },
     async listSnapshots() {
@@ -181,7 +188,10 @@ export function memoryStorage(): Storage {
     },
     async saveSnapshot(d, reason, keep = 12) {
       snaps.push({ id: new Date().toISOString() + snaps.length, reason, data: structuredClone(d) });
-      snaps = snaps.slice(-keep);
+      const auto = isAutoSnapshot(reason);
+      const same = snaps.filter((s) => isAutoSnapshot(s.reason) === auto);
+      const drop = new Set(same.slice(0, Math.max(0, same.length - keep)).map((s) => s.id));
+      snaps = snaps.filter((s) => !drop.has(s.id));
     },
     async listSnapshots() {
       return snaps.map((s) => ({ id: s.id, reason: s.reason, counts: s.data.transactions.length })).reverse();

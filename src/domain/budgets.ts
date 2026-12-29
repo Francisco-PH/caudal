@@ -62,6 +62,27 @@ export function budgetReport(ds: DataSet, month: string, asOf: ISODate): BudgetL
   return lines.sort((a, b) => order[a.state] - order[b.state] || b.spent - a.spent);
 }
 
+/**
+ * Un presupuesto no puede coexistir con otro en su categoría padre o en sus subcategorías:
+ * el gasto de la subcategoría se contaría dos veces en el total.
+ */
+export function budgetConflict(ds: DataSet, categoryId: string, ignoreId?: string): Account | null {
+  const acc = indexById(ds.accounts);
+  const ancestors = new Set<string>();
+  let cur = acc.get(categoryId);
+  while (cur?.parentId) {
+    ancestors.add(cur.parentId);
+    cur = acc.get(cur.parentId);
+  }
+  for (const b of ds.budgets) {
+    if (b.id === ignoreId || b.categoryId === categoryId) continue;
+    const other = acc.get(b.categoryId);
+    if (!other) continue;
+    if (ancestors.has(b.categoryId) || rootCategoryId(acc, b.categoryId) === categoryId || other.parentId === categoryId) return other;
+  }
+  return null;
+}
+
 export function budgetTotals(lines: BudgetLine[]): { budget: Minor; spent: Minor; projected: Minor } {
   return lines.reduce(
     (s, l) => ({ budget: s.budget + l.budget.amount, spent: s.spent + l.spent, projected: s.projected + l.projected }),

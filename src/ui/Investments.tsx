@@ -2,7 +2,7 @@ import { useState } from 'preact/hooks';
 import { diffDays, formatDate, today } from '../domain/dates';
 import { buildInvestmentBuy, buildInvestmentIncome, buildInvestmentSell, nowIso, positionOf, uid } from '../domain/ledger';
 import { formatBp, formatScaled, parseMoney, parseScaled, PRICE_SCALE, QTY_SCALE, ratioBp } from '../domain/money';
-import { assetClassLabel, flows, netWorthAt } from '../domain/reports';
+import { assetClassLabel, flows, netWorthAt, toBase } from '../domain/reports';
 import type { AssetClass, Holding, PriceSource } from '../domain/types';
 import { store } from '../state/store';
 import { Donut, sliceColor } from './charts';
@@ -19,11 +19,13 @@ export function Investments() {
   const invAccounts = snap.accounts.filter((v) => v.account.kind === 'investment' && !v.account.archived);
   const holdings = invAccounts.flatMap((v) => v.holdings);
   const [sheet, setSheet] = useState<{ type: 'new' } | { type: 'trade'; h: HoldingValuation } | null>(null);
-  const cost = holdings.reduce((s, h) => s + h.cost, 0);
-  const value = holdings.reduce((s, h) => s + h.value, 0);
-  const cash = invAccounts.reduce((s, v) => s + v.value, 0) - value;
+  // totales en MXN: cada instrumento se convierte con el tipo de cambio de su moneda
+  const base = (x: number, cur: string) => toBase(ds, x, cur, t) ?? 0;
+  const cost = holdings.reduce((s, h) => s + base(h.cost, h.holding.currency), 0);
+  const value = holdings.reduce((s, h) => s + base(h.value, h.holding.currency), 0);
+  const cash = invAccounts.reduce((s, v) => s + (v.valueBase ?? 0), 0) - value;
   const byClass = new Map<AssetClass, number>();
-  for (const h of holdings) byClass.set(h.holding.assetClass, (byClass.get(h.holding.assetClass) ?? 0) + h.value);
+  for (const h of holdings) byClass.set(h.holding.assetClass, (byClass.get(h.holding.assetClass) ?? 0) + base(h.value, h.holding.currency));
   const slices = [...byClass.entries()].map(([k, v]) => ({ label: assetClassLabel(k), amount: v })).sort((a, b) => b.amount - a.amount);
   if (cash > 0) slices.push({ label: 'Efectivo en cuentas', amount: cash });
   const ytd = flows(ds, `${t.slice(0, 4)}-01-01`, t);
@@ -65,7 +67,7 @@ export function Investments() {
         </Section>
       )}
       {invAccounts.map((v) => (
-        <Section title={v.account.name} action={<Money v={v.value} class="soft" />}>
+        <Section title={v.account.name} action={<Money v={v.value} cur={v.account.currency} class="soft" />}>
           <div class="card">
             {!v.holdings.length && <div class="row"><div class="main"><div class="subtitle">Sin instrumentos. Agrega uno con el botón Instrumento.</div></div></div>}
             {v.holdings.map((h) => (
@@ -162,9 +164,12 @@ function TradeSheet(p: { h: HoldingValuation; onClose: () => void }) {
           const pos = positionOf(ds.transactions, h.id, date);
           await store.addTransaction(buildInvestmentSell({ date, description: `Venta ${h.symbol}`, account, holding: h, quantity: Number(q), proceeds: amt, to: otherAcc, position: pos }));
         }
-        // la operación misma es un precio observado
-        const unit = (BigInt(amt) * PRICE_SCALE * QTY_SCALE) / (q * 100n);
-        await store.addPrice({ id: uid('q_'), holdingId: h.id, date, priceE8: unit.toString(), source: 'estimate', note: 'Implícito en la operación (incluye comisiones)' });
+        // Solo si el instrumento aún no tiene precio: el precio implícito incluye comisiones y
+        // no debe revaluar toda la posición encima de un precio capturado.
+        if (!ds.prices.some((x) => x.holdingId === h.id)) {
+          const unit = (BigInt(amt) * PRICE_SCALE * QTY_SCALE) / (q * 100n);
+          await store.addPrice({ id: uid('q_'), holdingId: h.id, date, priceE8: unit.toString(), source: 'estimate', note: 'Implícito en la primera operación (incluye comisiones)' });
+        }
         toast(op === 'buy' ? 'Compra registrada' : 'Venta registrada');
       }
       p.onClose();

@@ -120,8 +120,12 @@ export function cardStatus(
   const nextCut = nextCutOnOrAfter(addDays(asOf, 1), meta.cutDay);
   const balance = owedAt(transactions, card.id, asOf);
   const statementBalance = owedAt(transactions, card.id, lastCut);
-  const cardPlans = plans.filter((p) => p.cardAccountId === card.id && p.purchaseDate <= asOf);
-  const deferredMsi = cardPlans.reduce((s, p) => s + (p.purchaseDate <= lastCut ? deferredAt(p, lastCut, meta.cutDay) : 0), 0);
+  const cardPlans = plans.filter((p) => p.cardAccountId === card.id && (transactions.find((t) => t.id === p.txId)?.date ?? p.purchaseDate) <= asOf);
+  // Un plan cuenta en el saldo al corte si su cargo (la compra o el saldo de alta) es anterior al
+  // corte; su calendario de facturación lo da purchaseDate (MSI en curso al dar de alta la tarjeta
+  // empiezan a facturarse en el corte siguiente).
+  const chargeDate = (p: InstallmentPlan) => transactions.find((t) => t.id === p.txId)?.date ?? p.purchaseDate;
+  const deferredMsi = cardPlans.reduce((s, p) => s + (chargeDate(p) <= lastCut ? deferredAt(p, lastCut, meta.cutDay) : 0), 0);
   const noInterestAtCut = Math.max(0, statementBalance - deferredMsi);
   const paidSinceCut = creditsBetween(transactions, card.id, lastCut, asOf);
   const noInterestRemaining = Math.max(0, noInterestAtCut - paidSinceCut);

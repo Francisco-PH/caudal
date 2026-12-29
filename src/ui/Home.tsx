@@ -56,7 +56,11 @@ export function Home(p: { onAdd: () => void; onNewAccount: () => void }) {
   const cov = emergencyCoverage(ds, t);
   const byId = indexById(ds.accounts);
   const cards = ds.accounts.filter((a) => a.kind === 'credit_card' && !a.archived).map((a) => ({ a, st: cardStatus(a, ds.transactions, ds.installmentPlans, t)! })).filter((x) => x.st);
-  const due = ds.recurring.flatMap((r) => dueOccurrences(r, t, 3).map((d) => ({ r, d })));
+  // solo la ocurrencia más antigua: registrar en orden evita saltarse fechas
+  const due = ds.recurring.flatMap((r) => {
+    const occ = dueOccurrences(r, t, 24);
+    return occ.length ? [{ r, d: occ[0]!, more: occ.length - 1 }] : [];
+  });
   const soon = ds.recurring.flatMap((r) => upcoming(r, addDays(t, 1), 10).slice(0, 1).map((d) => ({ r, d })));
   const budgetAlerts = budgetReport(ds, mk, t).filter((l) => l.state !== 'ok');
   const totalLimit = cards.reduce((s, c) => s + (c.a.creditCard?.creditLimit ?? 0), 0);
@@ -139,13 +143,13 @@ export function Home(p: { onAdd: () => void; onNewAccount: () => void }) {
         <Section title="Atención">
           <div class="card">
             <ul class="list">
-              {due.map(({ r, d }) => (
+              {due.map(({ r, d, more }) => (
                 <li>
                   <div class="row">
                     <div class="ico">↻</div>
                     <div class="main">
                       <div class="title">{r.name}</div>
-                      <div class="subtitle">Pendiente desde el {formatDate(d)}</div>
+                      <div class="subtitle">Pendiente del {formatDate(d)}{more > 0 ? ` · ${more} más después` : ''}</div>
                     </div>
                     <button class="btn small accent" onClick={() => attempt(() => store.registerRecurring(r, d), 'Registrado')}>
                       Registrar

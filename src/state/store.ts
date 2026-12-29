@@ -3,6 +3,7 @@ import { initialAccounts } from '../domain/defaults';
 import { today } from '../domain/dates';
 import { ensureSystemAccounts, indexById, LedgerError, validateTransaction } from '../domain/ledger';
 import { checkIntegrity } from '../domain/integrity';
+import { budgetConflict } from '../domain/budgets';
 import { materialize, skip } from '../domain/recurring';
 import { demoDataSet } from '../domain/seed';
 import {
@@ -21,7 +22,7 @@ import {
   type StoreName,
   type Transaction,
 } from '../domain/types';
-import { type Changes, openStorage, requestPersistence, type Storage } from '../storage/db';
+import { type Changes, isAutoSnapshot, openStorage, requestPersistence, type Storage } from '../storage/db';
 
 type Listener = () => void;
 
@@ -86,7 +87,9 @@ export class AppStore {
   private async dailySnapshot() {
     if (!this.storage || !this.ds.transactions.length) return;
     const list = await this.storage.listSnapshots();
-    const last = list[0]?.id.slice(0, 10);
+    // el id es UTC: se compara la fecha LOCAL de la última instantánea automática
+    const lastAuto = list.find((s) => isAutoSnapshot(s.reason));
+    const last = lastAuto ? today(new Date(lastAuto.id)) : null;
     if (last !== today()) await this.storage.saveSnapshot(this.ds, 'Automático diario');
   }
 
@@ -175,6 +178,10 @@ export class AppStore {
     return this.apply({ put: { fxRates: [r] } });
   }
   saveBudget(b: Budget) {
+    const clash = budgetConflict(this.ds, b.categoryId, b.id);
+    if (clash) return Promise.reject(new LedgerError(`Ya hay un presupuesto en "${clash.name}", que contiene o está contenido en esta categoría`));
+    const dup = this.ds.budgets.find((x) => x.id !== b.id && x.categoryId === b.categoryId && (x.month ?? '') === (b.month ?? ''));
+    if (dup) return Promise.reject(new LedgerError('Esa categoría ya tiene presupuesto para ese periodo'));
     return this.apply({ put: { budgets: [b] } });
   }
   deleteBudget(id: string) {

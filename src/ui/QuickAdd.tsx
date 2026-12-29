@@ -75,6 +75,8 @@ export function QuickAdd(p: { onClose: () => void; edit?: Transaction; initialMo
       if (p.edit) {
         tx.createdAt = p.edit.createdAt;
         if (p.edit.recurringId) tx.recurringId = p.edit.recurringId;
+        if (p.edit.tags) tx.tags = p.edit.tags;
+        if (p.edit.paymentMethod) tx.paymentMethod = p.edit.paymentMethod;
         const plan = store.ds.installmentPlans.find((x) => x.txId === tx.id);
         const ok = await attempt(async () => {
           if (plan && account.kind === 'credit_card' && mode === 'expense') {

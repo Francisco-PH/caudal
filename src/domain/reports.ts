@@ -112,9 +112,17 @@ export interface PeriodFlows {
   missingFx: number;
 }
 
-function toBase(ds: DataSet, amount: Minor, currency: string, date: ISODate): Minor | null {
+/**
+ * Convierte a moneda base con el tipo de cambio vigente en la fecha; si no hay uno anterior,
+ * usa el primero posterior (mejor que omitir el movimiento). null solo si no hay ninguno.
+ */
+export function toBase(ds: Pick<DataSet, 'fxRates'>, amount: Minor, currency: string, date: ISODate): Minor | null {
   if (currency === BASE_CURRENCY) return amount;
-  const fx = latestFx(ds.fxRates, currency, date);
+  let fx = latestFx(ds.fxRates, currency, date);
+  if (!fx) {
+    const later = ds.fxRates.filter((r) => r.currency === currency).sort((a, b) => a.date.localeCompare(b.date))[0];
+    if (later) fx = { rateE8: BigInt(later.rateE8), date: later.date };
+  }
   return fx ? convertMinor(amount, currency, BASE_CURRENCY, fx.rateE8) : null;
 }
 
@@ -144,6 +152,7 @@ export function flows(ds: DataSet, from: ISODate, to: ISODate): PeriodFlows {
   for (const t of ds.transactions) {
     if (t.date < from || t.date > to) continue;
     const accts = t.postings.map((p) => acc.get(p.accountId));
+    const touchesInvestment = accts.some((a) => a?.kind === 'investment');
     // Traspasos entre cuentas líquidas (incluso entre monedas) no son entradas ni salidas de efectivo;
     // los saldos iniciales tampoco.
     const allLiquid =
@@ -171,14 +180,9 @@ export function flows(ds: DataSet, from: ISODate, to: ISODate): PeriodFlows {
         if (x > 0) out.cashIn += x;
         else out.cashOut += -x;
       }
-      if (a.kind === 'investment' && p.holdingId === undefined) {
-        // efectivo que entra/sale de la cuenta de inversión desde fuera
-        const external = accts.some((o) => o && o.id !== a.id && groupOf(o) === 'asset');
-        if (external) out.netInvested += x;
-      } else if (a.kind === 'investment' && p.holdingId) {
-        const external = accts.some((o) => o && o.id !== a.id && groupOf(o) === 'asset');
-        if (external && t.kind === 'investment_buy') out.netInvested += x;
-      }
+      // Aportación neta = dinero que sale de cuentas de balance no-inversión hacia inversiones
+      // (compras y traspasos), menos lo que regresa (ventas y retiros hacia esas cuentas).
+      if (touchesInvestment && a.kind !== 'investment' && (g === 'asset' || g === 'liability')) out.netInvested -= x;
       if (g === 'liability' && x > 0 && (t.kind === 'card_payment' || t.kind === 'loan_payment')) out.debtPaid += x;
     }
   }
@@ -367,8 +371,14 @@ export function averageMonthlyExpense(ds: DataSet, asOf: ISODate, n = 3): { tota
   const acc = indexById(ds.accounts);
   let total = 0;
   let essential = 0;
+  // solo meses con historia: un usuario nuevo con un mes de datos no debe dividir entre 3
+  const first = ds.transactions.filter((t) => t.kind !== 'opening').reduce<string | null>((m, t) => (!m || t.date < m ? t.date : m), null);
+  let months = 0;
   for (let i = 1; i <= n; i++) {
-    const f = monthFlows(ds, monthKey(addMonths(monthStart(asOf), -i)));
+    const key = monthKey(addMonths(monthStart(asOf), -i));
+    if (!first || key < monthKey(first)) continue;
+    months++;
+    const f = monthFlows(ds, key);
     total += f.expense;
     for (const c of f.expenseByCategory) {
       const a = acc.get(c.accountId);
@@ -376,7 +386,8 @@ export function averageMonthlyExpense(ds: DataSet, asOf: ISODate, n = 3): { tota
       if (a?.essential || root?.essential) essential += c.amount;
     }
   }
-  return { total: Math.round(total / n), essential: Math.round(essential / n) };
+  if (!months) return { total: 0, essential: 0 };
+  return { total: Math.round(total / months), essential: Math.round(essential / months) };
 }
 
 export function txTouches(t: Transaction, accountId: string): boolean {

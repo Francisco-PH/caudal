@@ -8,7 +8,6 @@ import {
   borrowingCapacity,
   compoundProjection,
   defaultScenarios,
-  monthlyPayment,
   parseRatePct,
   realValue,
   scheduleTotals,
@@ -98,7 +97,9 @@ function BudgetForm(p: { edit?: Budget; month: string; onClose: () => void }) {
   const save = async () => {
     const amt = parseMoney(amount);
     if (!cat || !amt || amt <= 0) return toast('Elige categoría y monto');
-    const b: Budget = { id: p.edit?.id ?? uid('b_'), categoryId: cat, amount: amt, createdAt: p.edit?.createdAt ?? nowIso(), ...(scope === 'month' ? { month: p.month } : {}) };
+    // cambiar de "todos los meses" a "solo este mes" crea una excepción; no reemplaza la base
+    const sameScope = p.edit && !!p.edit.month === (scope === 'month');
+    const b: Budget = { id: sameScope ? p.edit!.id : uid('b_'), categoryId: cat, amount: amt, createdAt: p.edit?.createdAt ?? nowIso(), ...(scope === 'month' ? { month: p.month } : {}) };
     if (await attempt(() => store.saveBudget(b), 'Presupuesto guardado')) p.onClose();
   };
   return (
@@ -315,7 +316,7 @@ function LoanTool() {
       {rows.length > 0 && (
         <>
           <div class="card" style={{ marginTop: 12 }}>
-            <div class="kv"><span class="k">Pago mensual</span><strong class="num">{formatMoney(monthlyPayment(parseMoney(amount) ?? 0, num(rate), Math.round(num(months))) + (rows[0]?.iva ?? 0))}</strong></div>
+            <div class="kv"><span class="k">Pago mensual{iva ? ' (incluye IVA)' : ''}</span><strong class="num">{formatMoney(base[0]?.payment ?? 0)}</strong></div>
             <div class="kv"><span class="k">Intereses totales{iva ? ' + IVA' : ''}</span><span class="num">{formatMoney(tr.interest + tr.iva)}</span></div>
             <div class="kv"><span class="k">Total pagado</span><span class="num">{formatMoney(tr.paid)}</span></div>
             {(parseMoney(extra) ?? 0) > 0 && (

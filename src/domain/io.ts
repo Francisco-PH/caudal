@@ -46,7 +46,9 @@ export function isEncryptedBackup(o: unknown): boolean {
 }
 
 export async function decryptBackup(o: Record<string, unknown>, passphrase: string): Promise<unknown> {
-  const key = await deriveKey(passphrase, unb64(String(o.salt)), Number(o.iterations));
+  const iterations = Number(o.iterations);
+  if (!Number.isInteger(iterations) || iterations < 1000 || iterations > 5_000_000) throw new Error('Respaldo cifrado con parámetros inválidos');
+  const key = await deriveKey(passphrase, unb64(String(o.salt)), iterations);
   try {
     const pt = await crypto.subtle.decrypt({ name: 'AES-GCM', iv: unb64(String(o.iv)) }, key, unb64(String(o.data)));
     return JSON.parse(new TextDecoder().decode(pt));
@@ -58,7 +60,9 @@ export async function decryptBackup(o: Record<string, unknown>, passphrase: stri
 // ---------- CSV ----------
 
 function csvCell(v: string): string {
-  return /[",\n;]/.test(v) ? `"${v.replace(/"/g, '""')}"` : v;
+  // evita inyección de fórmulas en Excel (=, +, -, @ al inicio) salvo números simples
+  const safe = /^[=+\-@\t\r]/.test(v) && !/^-?\d+(\.\d+)?$/.test(v) ? `'${v}` : v;
+  return /[",\n;]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 }
 
 /**
@@ -161,11 +165,15 @@ export function importStatementCsv(text: string, account: Account, ds: DataSet):
   if (iDate < 0 || iDesc < 0 || iAmt < 0) throw new Error('El CSV debe tener columnas fecha, descripcion e importe');
   const acc = indexById(ds.accounts);
   const byName = new Map(ds.accounts.filter((a) => a.kind === 'expense' || a.kind === 'income').map((a) => [`${a.kind}:${a.name.toLowerCase()}`, a]));
-  const existing = new Set(
-    ds.transactions
-      .filter((t) => t.postings.some((p) => p.accountId === account.id))
-      .map((t) => `${t.date}|${t.description.toLowerCase()}|${Math.abs(t.postings.find((p) => p.accountId === account.id)!.amount)}`),
-  );
+  // Duplicado = ya existía antes de importar. Se cuentan ocurrencias para que dos cargos
+  // idénticos legítimos en el mismo archivo no se descarten.
+  const existing = new Map<string, number>();
+  for (const t of ds.transactions) {
+    const p = t.postings.find((x) => x.accountId === account.id);
+    if (!p) continue;
+    const k = `${t.date}|${t.description.toLowerCase()}|${Math.abs(p.amount)}`;
+    existing.set(k, (existing.get(k) ?? 0) + 1);
+  }
   rows.slice(1).forEach((r, idx) => {
     const line = idx + 2;
     const date = normDate(r[iDate] ?? '');
@@ -175,8 +183,11 @@ export function importStatementCsv(text: string, account: Account, ds: DataSet):
     if (!desc) return result.skipped.push({ line, reason: 'sin descripción' });
     if (amt === null || amt === 0) return result.skipped.push({ line, reason: 'importe inválido' });
     const key = `${date}|${desc.toLowerCase()}|${Math.abs(amt)}`;
-    if (existing.has(key)) return result.skipped.push({ line, reason: 'posible duplicado' });
-    existing.add(key);
+    const prior = existing.get(key) ?? 0;
+    if (prior > 0) {
+      existing.set(key, prior - 1);
+      return result.skipped.push({ line, reason: 'posible duplicado' });
+    }
     const catName = iCat >= 0 ? (r[iCat] ?? '').trim().toLowerCase() : '';
     if (amt < 0) {
       const category = byName.get(`expense:${catName}`) ?? acc.get(sysAccountId('uncatExpense', account.currency));

@@ -41,7 +41,41 @@ export function checkIntegrity(ds: DataSet): IntegrityIssue[] {
     if (!accounts.has(pl.cardAccountId)) issues.push({ level: 'error', message: 'Plan MSI sin tarjeta', ref: pl.id });
     if (!ds.transactions.some((t) => t.id === pl.txId)) issues.push({ level: 'warning', message: `Plan MSI sin compra asociada: ${pl.description}`, ref: pl.id });
   }
-  for (const b of ds.budgets) if (!accounts.has(b.categoryId)) issues.push({ level: 'warning', message: 'Presupuesto de categoría inexistente', ref: b.id });
+  for (const pl of ds.installmentPlans) {
+    if (!Number.isInteger(pl.months) || pl.months < 1 || pl.months > 120) issues.push({ level: 'error', message: `Plan MSI con meses inválidos: ${pl.description}`, ref: pl.id });
+    if (!Number.isSafeInteger(pl.total) || pl.total <= 0) issues.push({ level: 'error', message: `Plan MSI con importe inválido: ${pl.description}`, ref: pl.id });
+    if (!isISODate(pl.purchaseDate)) issues.push({ level: 'error', message: 'Plan MSI con fecha inválida', ref: pl.id });
+  }
+  for (const r of ds.fxRates) {
+    if (!isISODate(r.date) || !/^\d+$/.test(r.rateE8) || r.rateE8 === '0' || typeof r.currency !== 'string') issues.push({ level: 'error', message: 'Tipo de cambio con formato inválido', ref: r.id });
+  }
+  for (const b of ds.budgets) {
+    if (!accounts.has(b.categoryId)) issues.push({ level: 'warning', message: 'Presupuesto de categoría inexistente', ref: b.id });
+    if (!Number.isSafeInteger(b.amount) || b.amount < 0) issues.push({ level: 'error', message: 'Presupuesto con monto inválido', ref: b.id });
+    if (b.month !== undefined && !/^\d{4}-\d{2}$/.test(b.month)) issues.push({ level: 'error', message: 'Presupuesto con mes inválido', ref: b.id });
+  }
+  for (const g of ds.goals) {
+    if (!Number.isSafeInteger(g.target) || !Array.isArray(g.accountIds) || (g.targetDate !== undefined && !isISODate(g.targetDate))) issues.push({ level: 'error', message: `Meta inválida: ${g.name}`, ref: g.id });
+    if (g.monthlyContribution !== undefined && !Number.isSafeInteger(g.monthlyContribution)) issues.push({ level: 'error', message: `Meta con aportación inválida: ${g.name}`, ref: g.id });
+  }
+  const FREQS = ['weekly', 'biweekly', 'semimonthly', 'monthly', 'yearly'];
+  for (const r of ds.recurring) {
+    if (!FREQS.includes(r.frequency) || !isISODate(r.nextDate) || !r.template || !Array.isArray(r.template.postings)) {
+      issues.push({ level: 'error', message: `Recurrente inválido: ${r.name}`, ref: r.id });
+      continue;
+    }
+    try {
+      validateTransaction({ ...r.template, id: r.id, date: r.nextDate, createdAt: '', updatedAt: '' }, accounts, holdings);
+    } catch (e) {
+      issues.push({ level: 'error', message: `Recurrente ${r.name}: ${(e as Error).message}`, ref: r.id });
+    }
+  }
+  for (const a of ds.accounts) {
+    const c = a.creditCard;
+    if (c && (!Number.isInteger(c.cutDay) || c.cutDay < 1 || c.cutDay > 31 || !Number.isInteger(c.dueDay) || c.dueDay < 1 || c.dueDay > 31)) issues.push({ level: 'error', message: `Tarjeta con días inválidos: ${a.name}`, ref: a.id });
+    const l = a.loan;
+    if (l && (!Number.isSafeInteger(l.principal) || !Number.isInteger(l.termMonths) || l.termMonths < 1 || !isISODate(l.startDate))) issues.push({ level: 'error', message: `Crédito con datos inválidos: ${a.name}`, ref: a.id });
+  }
   // posiciones negativas
   const qty = new Map<string, number>();
   for (const t of [...ds.transactions].sort((a, b) => a.date.localeCompare(b.date))) {
