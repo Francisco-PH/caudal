@@ -5,6 +5,7 @@
 ## Dónde está todo
 - Repositorio git completo: `/mnt/project-files/finance-app/caudal.bundle`
   (`git clone caudal.bundle caudal`). Árbol de archivos de HEAD en la misma carpeta.
+- Paquete listo para subir a un hosting: `/mnt/project-files/finance-app/caudal-dist.zip` (contenido de `dist/`).
 - Vista previa (datos ficticios, no guarda nada): artefacto privado "Caudal — vista previa" en claude.ai.
 
 ## Cómo ejecutar
