@@ -9,7 +9,7 @@ import type { Account, AccountKind, InstallmentPlan, Transaction } from '../doma
 import { store } from '../state/store';
 import { Activity } from './Activity';
 import { balanceAccounts, KIND_GLYPH, KIND_LABEL, payingAccounts } from './helpers';
-import { attempt, Bar, Empty, Field, go, Icon, Money, Section, Seg, Sheet, Text, toast, Toggle, TopBar } from './kit';
+import { ask, attempt, Bar, Empty, Field, go, Icon, Money, Section, Seg, Sheet, Text, toast, Toggle, TopBar } from './kit';
 
 const GROUPS: { title: string; kinds: AccountKind[] }[] = [
   { title: 'Liquidez', kinds: ['cash', 'checking', 'savings'] },
@@ -421,7 +421,7 @@ export function AccountForm(p: { edit?: Account; onClose: () => void }) {
     p.onClose();
   };
   const remove = async () => {
-    if (!e || !confirm(`¿Eliminar "${e.name}"? Solo es posible si no tiene movimientos.`)) return;
+    if (!e || !ask(`¿Eliminar "${e.name}"? Solo es posible si no tiene movimientos.`)) return;
     if (await attempt(() => store.deleteAccount(e.id), 'Cuenta eliminada')) {
       p.onClose();
       go('cuentas');

@@ -8,7 +8,7 @@ import { FREQ_LABEL, upcoming } from '../domain/recurring';
 import type { Account, Frequency, Recurring } from '../domain/types';
 import { store } from '../state/store';
 import { balanceAccounts, categories, categoryLabel, txSummary } from './helpers';
-import { attempt, Empty, Field, go, Icon, Section, Seg, Sheet, Text, toast, Toggle, TopBar } from './kit';
+import { ask, attempt, Empty, Field, go, Icon, Section, Seg, Sheet, Text, toast, Toggle, TopBar } from './kit';
 import { hashPin } from './Lock';
 
 export function More() {
@@ -61,7 +61,7 @@ export function RecurringScreen() {
                 <div style={{ display: 'flex', gap: 6, marginTop: 6 }}>
                   <button class="btn small" onClick={() => attempt(() => store.saveRecurring({ ...r, active: !r.active }))}>{r.active ? 'Pausar' : 'Activar'}</button>
                   <button class="btn small" onClick={() => attempt(() => store.skipRecurring(r), 'Ocurrencia omitida')}>Omitir</button>
-                  <button class="btn small danger" aria-label={`Eliminar ${r.name}`} onClick={() => confirm('¿Eliminar plantilla?') && attempt(() => store.deleteRecurring(r.id))}>×</button>
+                  <button class="btn small danger" aria-label={`Eliminar ${r.name}`} onClick={() => ask('¿Eliminar plantilla?') && attempt(() => store.deleteRecurring(r.id))}>×</button>
                 </div>
               </div>
             </div>
@@ -189,7 +189,7 @@ function CategoryForm(p: { kind: 'expense' | 'income'; edit?: Account; onClose: 
       {e && (
         <div class="btn-row" style={{ marginTop: 16 }}>
           <button class="btn" onClick={async () => { if (await attempt(() => store.saveAccount({ ...e, archived: true }), 'Categoría archivada')) p.onClose(); }}>Archivar</button>
-          <button class="btn danger" onClick={async () => { if (confirm('¿Eliminar? Solo si no tiene movimientos.') && (await attempt(() => store.deleteAccount(e.id), 'Eliminada'))) p.onClose(); }}>Eliminar</button>
+          <button class="btn danger" onClick={async () => { if (ask('¿Eliminar? Solo si no tiene movimientos.') && (await attempt(() => store.deleteAccount(e.id), 'Eliminada'))) p.onClose(); }}>Eliminar</button>
         </div>
       )}
     </Sheet>
@@ -265,7 +265,7 @@ export function SettingsScreen() {
   const restore = async (raw: unknown) => {
     try {
       const next = parseBackup(raw);
-      if (!confirm(`Se reemplazarán tus datos actuales por el respaldo (${next.transactions.length} movimientos). Antes se guarda una instantánea para poder volver. ¿Continuar?`)) return;
+      if (!ask(`Se reemplazarán tus datos actuales por el respaldo (${next.transactions.length} movimientos). Antes se guarda una instantánea para poder volver. ¿Continuar?`)) return;
       await store.replaceAll(next, 'importar respaldo');
       toast('Respaldo restaurado');
     } catch (e) {
@@ -322,7 +322,7 @@ export function SettingsScreen() {
           {snaps.slice(0, 8).map((x) => (
             <div class="row">
               <div class="main"><div class="title">{new Date(x.id).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })}</div><div class="subtitle">{x.reason} · {x.counts} movimientos</div></div>
-              <button class="btn small" onClick={() => confirm('¿Volver a este punto? Tus datos actuales se guardan antes en otra instantánea.') && attempt(() => store.restoreSnapshot(x.id), 'Instantánea restaurada')}>Restaurar</button>
+              <button class="btn small" onClick={() => ask('¿Volver a este punto? Tus datos actuales se guardan antes en otra instantánea.') && attempt(() => store.restoreSnapshot(x.id), 'Instantánea restaurada')}>Restaurar</button>
             </div>
           ))}
         </div>
@@ -339,8 +339,8 @@ export function SettingsScreen() {
       </Section>
       <Section title="Datos">
         <div class="card">
-          <button class="row" onClick={() => confirm('Se reemplazarán tus datos por datos ficticios de ejemplo (con instantánea previa). ¿Continuar?') && attempt(() => store.loadDemo(), 'Datos de ejemplo cargados')}><div class="main"><div class="title">Cargar datos de ejemplo</div><div class="subtitle">Ficticios, para explorar</div></div></button>
-          <button class="row" onClick={() => confirm('¿Borrar todos los datos? Se guarda una instantánea por si te arrepientes.') && attempt(() => store.resetAll(), 'Datos borrados')}><div class="main"><div class="title neg">Borrar todo</div><div class="subtitle">Empieza de cero</div></div></button>
+          <button class="row" onClick={() => ask('Se reemplazarán tus datos por datos ficticios de ejemplo (con instantánea previa). ¿Continuar?') && attempt(() => store.loadDemo(), 'Datos de ejemplo cargados')}><div class="main"><div class="title">Cargar datos de ejemplo</div><div class="subtitle">Ficticios, para explorar</div></div></button>
+          <button class="row" onClick={() => ask('¿Borrar todos los datos? Se guarda una instantánea por si te arrepientes.') && attempt(() => store.resetAll(), 'Datos borrados')}><div class="main"><div class="title neg">Borrar todo</div><div class="subtitle">Empieza de cero</div></div></button>
         </div>
       </Section>
       {sheet === 'encrypt' && <EncryptSheet onClose={() => setSheet(null)} onDone={() => store.saveSettings({ lastBackupAt: nowIso() })} />}

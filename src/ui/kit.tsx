@@ -32,19 +32,36 @@ export function Money(p: { v: Minor; cur?: CurrencyCode; signed?: boolean; compa
   );
 }
 
-// ---------- navegación por hash ----------
+// ---------- navegación ----------
+// Rutas por hash (#/cuentas/<id>) para que Atrás funcione en la PWA. En la vista previa
+// embebida el hash no siempre es utilizable, así que la ruta vive también en memoria.
+export const IS_PREVIEW = import.meta.env.VITE_PREVIEW === '1';
+let memRoute = '';
+const ROUTE_EVENT = 'caudal:route';
+function currentHash(): string {
+  return IS_PREVIEW ? memRoute : location.hash;
+}
 export function useRoute(): string[] {
-  const [h, setH] = useState(location.hash);
+  const [h, setH] = useState(currentHash());
   useEffect(() => {
-    const on = () => setH(location.hash);
+    const on = () => setH(currentHash());
     addEventListener('hashchange', on);
-    return () => removeEventListener('hashchange', on);
+    addEventListener(ROUTE_EVENT, on);
+    return () => {
+      removeEventListener('hashchange', on);
+      removeEventListener(ROUTE_EVENT, on);
+    };
   }, []);
   const parts = h.replace(/^#\/?/, '').split('/').filter(Boolean);
   return parts.length ? parts : ['inicio'];
 }
 export function go(path: string) {
-  location.hash = '#/' + path.replace(/^\//, '');
+  const h = '#/' + path.replace(/^\//, '');
+  if (IS_PREVIEW) {
+    memRoute = h;
+    dispatchEvent(new Event(ROUTE_EVENT));
+    scrollTo(0, 0);
+  } else location.hash = h;
 }
 
 export function TopBar(p: { title: string; back?: string | boolean; right?: ComponentChildren }) {
@@ -52,7 +69,7 @@ export function TopBar(p: { title: string; back?: string | boolean; right?: Comp
     <div class="topbar">
       <div style={{ minWidth: 0 }}>
         {p.back && (
-          <button class="back" onClick={() => (typeof p.back === 'string' ? go(p.back) : history.back())}>
+          <button class="back" onClick={() => (typeof p.back === 'string' ? go(p.back) : IS_PREVIEW ? go('inicio') : history.back())}>
             <Icon.back />
             Atrás
           </button>
@@ -219,6 +236,16 @@ export async function attempt(fn: () => Promise<unknown>, ok?: string): Promise<
   } catch (e) {
     toast((e as Error).message || 'Algo salió mal');
     return false;
+  }
+}
+
+/** Confirmación. En la vista previa embebida confirm() está bloqueado y los datos son ficticios. */
+export function ask(message: string): boolean {
+  if (IS_PREVIEW) return true;
+  try {
+    return window.confirm(message);
+  } catch {
+    return true;
   }
 }
 

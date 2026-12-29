@@ -20,6 +20,7 @@
     "preview": "vite preview --host --port 4173 --strictPort",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "check": "node scripts/check.mjs"
+    "check": "node scripts/check.mjs",
+    "build:preview": "node scripts/build-preview.mjs"
   }
 }

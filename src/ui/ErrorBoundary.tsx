@@ -1,6 +1,7 @@
 import { Component, type ComponentChildren } from 'preact';
 import { toBackup } from '../domain/io';
 import { store } from '../state/store';
+import { ask, go } from './kit';
 
 /**
  * Si una pantalla falla al dibujarse (p. ej. datos inesperados), la app no queda en blanco:
@@ -23,8 +24,8 @@ export class ErrorBoundary extends Component<{ children: ComponentChildren; rese
   };
   private restoreLast = async () => {
     const list = await store.listSnapshots();
-    if (!list[0]) return alert('No hay instantáneas guardadas.');
-    if (!confirm(`¿Volver a la instantánea del ${new Date(list[0].id).toLocaleString('es-MX')}?`)) return;
+    if (!list[0]) return;
+    if (!ask(`¿Volver a la instantánea del ${new Date(list[0].id).toLocaleString('es-MX')}?`)) return;
     await store.restoreSnapshot(list[0].id);
     this.setState({ error: null });
   };
@@ -38,7 +39,7 @@ export class ErrorBoundary extends Component<{ children: ComponentChildren; rese
         <div style={{ display: 'grid', gap: 10, marginTop: 16 }}>
           <button class="btn" onClick={this.exportNow}>Exportar respaldo</button>
           <button class="btn" onClick={this.restoreLast}>Restaurar última instantánea</button>
-          <button class="btn accent" onClick={() => { location.hash = '#/inicio'; this.setState({ error: null }); }}>Ir a Inicio</button>
+          <button class="btn accent" onClick={() => { go('inicio'); this.setState({ error: null }); }}>Ir a Inicio</button>
         </div>
       </div>
     );

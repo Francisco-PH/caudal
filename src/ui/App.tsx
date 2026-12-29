@@ -5,7 +5,7 @@ import { Activity } from './Activity';
 import { ErrorBoundary } from './ErrorBoundary';
 import { Home } from './Home';
 import { Investments } from './Investments';
-import { Icon, Toaster, useRoute } from './kit';
+import { go, Icon, IS_PREVIEW, Toaster, useRoute } from './kit';
 import { LockScreen } from './Lock';
 import { Budgets, Goals, Insights, Planning } from './Plan';
 import { QuickAdd } from './QuickAdd';
@@ -87,7 +87,10 @@ export function App() {
 
   return (
     <div class="shell">
-      {s.status.storageKind === 'memory' && (
+      {IS_PREVIEW && (
+        <div class="page"><div class="banner info"><span>◇</span><span>Vista previa con datos ficticios. Aquí no se guarda nada; para usar Caudal con tus datos, instálala en tu iPhone.</span></div></div>
+      )}
+      {!IS_PREVIEW && s.status.storageKind === 'memory' && (
         <div class="page"><div class="banner"><span>⚠︎</span><span>Modo vista previa: este entorno no permite guardar datos y se perderán al cerrar.</span></div></div>
       )}
       <main key={route.join('/')}>
@@ -101,7 +104,7 @@ export function App() {
                 <I />
               </button>
             ) : (
-              <button class="tab" aria-current={activeTab === k ? 'page' : undefined} onClick={() => (location.hash = `#/${k}`)}>
+              <button class="tab" aria-current={activeTab === k ? 'page' : undefined} onClick={() => go(k)}>
                 <I />
                 {label}
               </button>

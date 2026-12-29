@@ -176,4 +176,26 @@ describe('flujo completo en la interfaz', () => {
     expect(store.ds.settings.lockHash).toBeTruthy();
     expect(JSON.stringify(store.ds.settings)).not.toContain('135790');
   });
+
+  it('alta de tarjeta con saldo al corte y MSI en curso desde la interfaz', async () => {
+    await click(byText('Agregar mi primera cuenta'));
+    await select(fieldInput('Tipo') as unknown as HTMLSelectElement, 'credit_card');
+    await type(fieldInput('Nombre'), 'Tarjeta Prueba');
+    await type(fieldInput('Día de corte'), '1');
+    await type(fieldInput('Día límite'), '21');
+    await type(fieldInput('Límite de crédito'), '50000');
+    await type(fieldInput('Saldo al último corte'), '12,000');
+    await type(fieldInput('Cargos desde el corte'), '800');
+    await type(fieldInput('MSI por facturar'), '6000');
+    await type(fieldInput('Meses restantes'), '6');
+    await click(byText('Guardar', '.sheet header button'));
+    const card = store.ds.accounts.find((a) => a.name === 'Tarjeta Prueba')!;
+    expect(card.creditCard).toMatchObject({ cutDay: 1, dueDay: 21, creditLimit: 50_000_00 });
+    expect(store.ds.installmentPlans).toHaveLength(1);
+    expect(root.textContent).toContain('Pago para no generar intereses');
+    const { cardStatus } = await import('../src/domain/credit');
+    const st = cardStatus(card, store.ds.transactions, store.ds.installmentPlans, today())!;
+    expect(st.balance).toBe(12_800_00);
+    expect(st.noInterestRemaining).toBe(6_000_00);
+  });
 });

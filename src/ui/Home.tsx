@@ -110,7 +110,7 @@ export function Home(p: { onAdd: () => void; onNewAccount: () => void }) {
         <Stat label="Patrimonio líquido" v={snap.liquidNetWorth} sub="Liquidez + inversiones − tarjetas" />
       </div>
 
-      <Section title={`Este mes · ${formatMonth(mk).split(' ')[0]}`} action={<a href="#/movimientos">Movimientos</a>}>
+      <Section title={`Este mes · ${formatMonth(mk).split(' ')[0]}`} action={<button class="link" onClick={() => go('movimientos')}>Movimientos</button>}>
         <div class="card">
           <div class="grid2" style={{ gap: 0 }}>
             <Stat flat label="Ingresos" v={month.income} tone="pos" />
@@ -227,7 +227,7 @@ export function Home(p: { onAdd: () => void; onNewAccount: () => void }) {
       </Section>
 
       {alloc.length > 0 && (
-        <Section title="Distribución de activos" action={<a href="#/inversiones">Portafolio</a>}>
+        <Section title="Distribución de activos" action={<button class="link" onClick={() => go('inversiones')}>Portafolio</button>}>
           <div class="card pad" style={{ display: 'flex', gap: 16, alignItems: 'center' }}>
             <Donut slices={alloc} />
             <div style={{ flex: 1, minWidth: 0 }}>

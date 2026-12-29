@@ -116,6 +116,9 @@ export function QuickAdd(p: { onClose: () => void; edit?: Transaction; initialMo
           onChange={(m) => {
             setMode(m);
             setCat(undefined);
+            setMsi(0);
+            // un ingreso no puede depositarse en una tarjeta: vuelve a una cuenta válida
+            if (m === 'income' && account && groupOf(account) !== 'asset') setAcct(all.find((a) => groupOf(a) === 'asset')?.id);
           }}
           options={[
             ['expense', 'Gasto'],

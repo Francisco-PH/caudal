@@ -6,7 +6,7 @@ import { flows } from '../domain/reports';
 import type { Transaction } from '../domain/types';
 import { store } from '../state/store';
 import { TX_LABEL, txSummary } from './helpers';
-import { attempt, Empty, Icon, Money, Sheet, toast, TopBar } from './kit';
+import { ask, attempt, Empty, Icon, Money, Sheet, toast, TopBar } from './kit';
 import { decompose, QuickAdd } from './QuickAdd';
 
 type Filter = 'all' | 'expense' | 'income' | 'transfer' | 'invest';
@@ -150,7 +150,7 @@ export function TxSheet(p: { tx: Transaction; onClose: () => void }) {
   const hold = indexById(store.ds.holdings);
   if (edit) return <QuickAdd edit={p.tx} onClose={p.onClose} />;
   const del = async () => {
-    if (!confirm('¿Eliminar este movimiento? Se ajustarán los saldos.')) return;
+    if (!ask('¿Eliminar este movimiento? Se ajustarán los saldos.')) return;
     const backup = p.tx;
     const plan = store.ds.installmentPlans.find((x) => x.txId === backup.id);
     const ok = await attempt(() => store.deleteTransaction(p.tx.id));
