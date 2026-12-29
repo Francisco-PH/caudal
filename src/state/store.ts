@@ -51,7 +51,10 @@ export class AppStore {
     this.listeners.add(l);
     return () => this.listeners.delete(l);
   }
+  /** Se incrementa en cada cambio; permite detectar cambios ocurridos antes de suscribirse. */
+  version = 0;
   private emit() {
+    this.version++;
     for (const l of this.listeners) l();
   }
 
@@ -253,6 +256,12 @@ export const store = new AppStore();
 /** Re-render ante cualquier cambio del store. */
 export function useStore(): AppStore {
   const [, setTick] = useState(0);
-  useEffect(() => store.subscribe(() => setTick((t) => t + 1)), []);
+  const seen = store.version;
+  useEffect(() => {
+    const unsub = store.subscribe(() => setTick((t) => t + 1));
+    // si el store cambió entre el render y la suscripción (p. ej. init muy rápido), re-render
+    if (store.version !== seen) setTick((t) => t + 1);
+    return unsub;
+  }, []);
   return store;
 }

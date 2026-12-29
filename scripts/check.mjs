@@ -26,4 +26,6 @@ for (const f of files.filter((f) => /\.(js|html|css)$/.test(f))) {
 }
 const html = readFileSync(join(dist, 'index.html'), 'utf8');
 if (!html.includes('Content-Security-Policy')) fail('index.html sin CSP');
+run('node scripts/build-preview.mjs');
+run('node scripts/smoke-preview.mjs dist-preview/caudal-preview.html');
 console.log(`\nCHECK OK · ${files.length} archivos · JS ${(jsTotal / 1024).toFixed(0)} KB`);

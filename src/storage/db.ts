@@ -46,6 +46,11 @@ export interface Storage {
   getSnapshot(id: string): Promise<Snapshot | null>;
 }
 
+/** Copia profunda. structuredClone existe desde iOS 15.4; los datos son JSON puro, así que hay respaldo. */
+export function clone<T>(v: T): T {
+  return typeof structuredClone === 'function' ? structuredClone(v) : (JSON.parse(JSON.stringify(v)) as T);
+}
+
 function req<T>(r: IDBRequest<T>): Promise<T> {
   return new Promise((res, rej) => {
     r.onsuccess = () => res(r.result);
@@ -138,7 +143,7 @@ export function idbStorage(db: IDBDatabase): Storage {
     async saveSnapshot(ds, reason, keep = 12) {
       const tx = db.transaction(['snapshots'], 'readwrite');
       const st = tx.objectStore('snapshots');
-      st.put({ id: new Date().toISOString(), reason, data: structuredClone(ds) } satisfies Snapshot);
+      st.put({ id: new Date().toISOString(), reason, data: clone(ds) } satisfies Snapshot);
       // las automáticas rotan entre sí; las protectoras (antes de importar/borrar) rotan aparte,
       // para que las diarias nunca expulsen un punto de retorno antes de una operación destructiva
       const all = (await req(st.getAll())) as Snapshot[];
@@ -167,27 +172,27 @@ export function memoryStorage(): Storage {
   return {
     kind: 'memory',
     async loadAll() {
-      return structuredClone(ds);
+      return clone(ds);
     },
     async commit(c) {
       for (const [k, rows] of Object.entries(c.put ?? {})) {
         const list = ds[k as StoreName] as { id: string }[];
         for (const r of rows ?? []) {
           const i = list.findIndex((x) => x.id === r.id);
-          if (i >= 0) list[i] = structuredClone(r);
-          else list.push(structuredClone(r));
+          if (i >= 0) list[i] = clone(r);
+          else list.push(clone(r));
         }
       }
       for (const [k, ids] of Object.entries(c.del ?? {})) {
         (ds as unknown as Record<string, { id: string }[]>)[k] = (ds[k as StoreName] as { id: string }[]).filter((x) => !(ids ?? []).includes(x.id));
       }
-      if (c.settings) ds.settings = structuredClone(c.settings);
+      if (c.settings) ds.settings = clone(c.settings);
     },
     async replaceAll(next) {
-      ds = structuredClone(next);
+      ds = clone(next);
     },
     async saveSnapshot(d, reason, keep = 12) {
-      snaps.push({ id: new Date().toISOString() + snaps.length, reason, data: structuredClone(d) });
+      snaps.push({ id: new Date().toISOString() + snaps.length, reason, data: clone(d) });
       const auto = isAutoSnapshot(reason);
       const same = snaps.filter((s) => isAutoSnapshot(s.reason) === auto);
       const drop = new Set(same.slice(0, Math.max(0, same.length - keep)).map((s) => s.id));

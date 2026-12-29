@@ -8,7 +8,7 @@ import { assetAllocation, flows, monthlySeries, netWorthAt, netWorthChange } fro
 import { store } from '../state/store';
 import { AreaChart, Donut, IncomeExpenseBars, sliceColor } from './charts';
 import { categoryLabel } from './helpers';
-import { attempt, Empty, go, Icon, Money, Section } from './kit';
+import { attempt, go, Icon, IS_PREVIEW, Money, Section } from './kit';
 
 export function Home(p: { onAdd: () => void; onNewAccount: () => void }) {
   const ds = store.ds;
@@ -65,6 +65,8 @@ export function Home(p: { onAdd: () => void; onNewAccount: () => void }) {
   const budgetAlerts = budgetReport(ds, mk, t).filter((l) => l.state !== 'ok');
   const totalLimit = cards.reduce((s, c) => s + (c.a.creditCard?.creditLimit ?? 0), 0);
   const totalCardDebt = cards.reduce((s, c) => s + Math.max(0, c.st.balance), 0);
+  const lastBackup = ds.settings.lastBackupAt ? Date.parse(ds.settings.lastBackupAt) : 0;
+  const needsBackup = !IS_PREVIEW && ds.transactions.length >= 10 && Date.now() - lastBackup > 14 * 86400000;
   const staleQuotes = ds.holdings.some((h) => {
     const q = ds.prices.filter((x) => x.holdingId === h.id).sort((a, b) => b.date.localeCompare(a.date))[0];
     return q && q.date < addDays(t, -7);
@@ -95,6 +97,16 @@ export function Home(p: { onAdd: () => void; onNewAccount: () => void }) {
           <AreaChart points={trimmed.map((s) => ({ key: s.key, value: s.netWorth }))} label="Evolución del patrimonio" />
         </div>
       </div>
+
+      {needsBackup && (
+        <div class="banner">
+          <span>⚠︎</span>
+          <span style={{ flex: 1 }}>
+            {ds.settings.lastBackupAt ? `Tu último respaldo tiene más de 14 días.` : 'Aún no tienes un respaldo.'} Tus datos solo viven en este dispositivo.
+          </span>
+          <button class="btn small" onClick={() => go('mas/ajustes')}>Respaldar</button>
+        </div>
+      )}
 
       {snap.missingFx.length > 0 && (
         <div class="banner">
