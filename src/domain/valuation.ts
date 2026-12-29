@@ -89,12 +89,12 @@ export function valueAccount(
   let value = book;
   let unrealized = 0;
   const holdings: HoldingValuation[] = [];
-  if (account.kind === 'investment' && b) {
-    value = b.cashSigned;
+  if (account.kind === 'investment') {
+    value = b?.cashSigned ?? 0;
     for (const h of ds.holdings) {
       if (h.accountId !== account.id) continue;
-      const pos = b.holdings.get(h.id) ?? { cost: 0, qty: 0 };
-      if (pos.qty === 0 && pos.cost === 0) continue;
+      const pos = b?.holdings.get(h.id) ?? { cost: 0, qty: 0 };
+      if (h.archived && pos.qty === 0 && pos.cost === 0) continue;
       const hv = valueHolding(h, pos, ds.prices, asOf);
       holdings.push(hv);
       value += hv.value;

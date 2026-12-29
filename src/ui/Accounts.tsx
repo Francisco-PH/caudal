@@ -1,0 +1,451 @@
+import { useState } from 'preact/hooks';
+import { cardStatus } from '../domain/credit';
+import { formatDate, today } from '../domain/dates';
+import { balancesAt, buildAdjustment, buildLoanPayment, buildOpening, displayBalance, ensureSystemAccounts, groupOf, makeAccount } from '../domain/ledger';
+import { formatBp, formatMoney, minorToInput, parseMoney } from '../domain/money';
+import { amortizationSchedule, parseRatePct, scheduleTotals } from '../domain/planning';
+import { netWorthAt } from '../domain/reports';
+import type { Account, AccountKind } from '../domain/types';
+import { store } from '../state/store';
+import { Activity } from './Activity';
+import { balanceAccounts, KIND_GLYPH, KIND_LABEL, payingAccounts } from './helpers';
+import { attempt, Bar, Empty, Field, go, Icon, Money, Section, Seg, Sheet, Text, toast, Toggle, TopBar } from './kit';
+
+const GROUPS: { title: string; kinds: AccountKind[] }[] = [
+  { title: 'Liquidez', kinds: ['cash', 'checking', 'savings'] },
+  { title: 'Inversiones', kinds: ['investment'] },
+  { title: 'Bienes y otros activos', kinds: ['property', 'vehicle', 'receivable', 'other_asset'] },
+  { title: 'Tarjetas de crédito', kinds: ['credit_card'] },
+  { title: 'Créditos y otros pasivos', kinds: ['loan', 'other_liability'] },
+];
+
+export function Accounts(p: { onNew: () => void }) {
+  const ds = store.ds;
+  const t = today();
+  const snap = netWorthAt(ds, t);
+  const vals = new Map(snap.accounts.map((v) => [v.account.id, v]));
+  const accounts = balanceAccounts(ds);
+  const [showArchived, setShowArchived] = useState(false);
+  const archived = balanceAccounts(ds, true).filter((a) => a.archived);
+  return (
+    <div class="page">
+      <TopBar
+        title="Cuentas"
+        right={
+          <button class="btn small accent" onClick={p.onNew}>
+            Agregar
+          </button>
+        }
+      />
+      <div class="card" style={{ display: 'flex', justifyContent: 'space-around', padding: '14px 8px' }}>
+        <div style={{ textAlign: 'center' }}>
+          <div class="muted" style={{ fontSize: 12 }}>Activos</div>
+          <Money v={snap.assets} />
+        </div>
+        <div style={{ textAlign: 'center' }}>
+          <div class="muted" style={{ fontSize: 12 }}>Pasivos</div>
+          <Money v={snap.liabilities} />
+        </div>
+        <div style={{ textAlign: 'center' }}>
+          <div class="muted" style={{ fontSize: 12 }}>Patrimonio</div>
+          <Money v={snap.netWorth} class="display" />
+        </div>
+      </div>
+      {!accounts.length && <Empty title="Sin cuentas" text="Agrega tus cuentas con su saldo actual para empezar." />}
+      {GROUPS.map((g) => {
+        const list = accounts.filter((a) => g.kinds.includes(a.kind));
+        if (!list.length) return null;
+        const total = list.reduce((s, a) => s + (vals.get(a.id)?.valueBase ?? 0), 0);
+        return (
+          <Section title={g.title} action={<Money v={total} class="soft" />}>
+            <div class="card">
+              <ul class="list">
+                {list.map((a) => {
+                  const v = vals.get(a.id);
+                  const st = a.kind === 'credit_card' ? cardStatus(a, ds.transactions, ds.installmentPlans, t) : null;
+                  return (
+                    <li>
+                      <button class="row" onClick={() => go(`cuentas/${a.id}`)}>
+                        <div class="ico" aria-hidden="true">{KIND_GLYPH[a.kind]}</div>
+                        <div class="main">
+                          <div class="title">{a.name}</div>
+                          <div class="subtitle">
+                            {st ? `Corte ${formatDate(st.nextCut)} · límite ${formatDate(st.dueDate)}` : [a.institution, KIND_LABEL[a.kind]].filter(Boolean).join(' · ')}
+                          </div>
+                        </div>
+                        <div class="end">
+                          <div class="a">
+                            <Money v={v?.value ?? 0} cur={a.currency} />
+                          </div>
+                          {v && v.unrealized !== 0 && (
+                            <div class="b">
+                              <Money v={v.unrealized} signed tone /> no realizado
+                            </div>
+                          )}
+                          {a.currency !== 'MXN' && v?.valueBase != null && (
+                            <div class="b">
+                              ≈ <Money v={v.valueBase} />
+                            </div>
+                          )}
+                        </div>
+                        <span class="chev"><Icon.chev /></span>
+                      </button>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          </Section>
+        );
+      })}
+      {archived.length > 0 && (
+        <div style={{ marginTop: 20, textAlign: 'center' }}>
+          <button class="btn small" onClick={() => setShowArchived((v) => !v)}>
+            {showArchived ? 'Ocultar archivadas' : `Ver archivadas (${archived.length})`}
+          </button>
+          {showArchived && (
+            <div class="card" style={{ marginTop: 10, textAlign: 'left' }}>
+              {archived.map((a) => (
+                <button class="row" onClick={() => go(`cuentas/${a.id}`)}>
+                  <div class="main">
+                    <div class="title">{a.name}</div>
+                    <div class="subtitle">{KIND_LABEL[a.kind]}</div>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+export function AccountDetail(p: { id: string }) {
+  const ds = store.ds;
+  const a = ds.accounts.find((x) => x.id === p.id);
+  const [sheet, setSheet] = useState<'edit' | 'reconcile' | 'loan' | null>(null);
+  if (!a) return <div class="page"><TopBar title="Cuenta" back="cuentas" /><Empty title="Cuenta no encontrada" /></div>;
+  const t = today();
+  const bal = displayBalance(a, balancesAt(ds.transactions, t));
+  const snapAcc = netWorthAt(ds, t).accounts.find((v) => v.account.id === a.id);
+  const st = a.kind === 'credit_card' ? cardStatus(a, ds.transactions, ds.installmentPlans, t) : null;
+  return (
+    <div class="page">
+      <TopBar
+        title={a.name}
+        back="cuentas"
+        right={
+          <button class="btn small" onClick={() => setSheet('edit')}>
+            Editar
+          </button>
+        }
+      />
+      <div class="card hero">
+        <div class="eyebrow">{groupOf(a) === 'liability' ? 'Saldo adeudado' : a.kind === 'investment' ? 'Valor de mercado' : 'Saldo'}</div>
+        <div class="amount display">
+          <Money v={snapAcc?.value ?? bal} cur={a.currency} />
+        </div>
+        {a.kind === 'investment' && snapAcc && (
+          <div class="delta">
+            <span class="muted">Costo</span> <Money v={snapAcc.book} /> <span class={`pill ${snapAcc.unrealized >= 0 ? 'pos' : 'neg'}`}><Money v={snapAcc.unrealized} signed /></span>
+          </div>
+        )}
+        <div class="btn-row" style={{ margin: '16px 0 10px' }}>
+          <button class="btn small" onClick={() => setSheet('reconcile')}>Conciliar saldo</button>
+          {a.kind === 'loan' && <button class="btn small accent" onClick={() => setSheet('loan')}>Registrar pago</button>}
+          {a.kind === 'investment' && <button class="btn small accent" onClick={() => go('inversiones')}>Ver portafolio</button>}
+        </div>
+      </div>
+      {a.archived && <div class="banner info">Cuenta archivada: no aparece en la captura rápida, pero su historial se conserva.</div>}
+      {st && (
+        <Section title="Estado de la tarjeta">
+          <div class="card">
+            <div class="kv"><span class="k">Pago para no generar intereses</span><strong><Money v={st.noInterestRemaining} /></strong></div>
+            <div class="kv"><span class="k">Fecha límite de pago</span><span>{formatDate(st.dueDate, 'long')}{st.daysToDue >= 0 ? ` · ${st.daysToDue} días` : ' · vencida'}</span></div>
+            <div class="kv"><span class="k">Saldo al corte ({formatDate(st.lastCut)})</span><Money v={st.statementBalance} /></div>
+            {st.deferredMsi > 0 && <div class="kv"><span class="k">MSI aún no facturados al corte</span><Money v={-st.deferredMsi} signed /></div>}
+            {st.paidSinceCut > 0 && <div class="kv"><span class="k">Pagos y abonos desde el corte</span><Money v={-st.paidSinceCut} signed /></div>}
+            <div class="kv"><span class="k">Próximo corte</span><span>{formatDate(st.nextCut, 'long')}</span></div>
+            {st.nextMsiCharges > 0 && <div class="kv"><span class="k">MSI que entran en el próximo corte</span><Money v={st.nextMsiCharges} /></div>}
+            {st.available !== null && (
+              <div style={{ padding: '10px 16px 14px', borderTop: '1px solid var(--line)' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14, marginBottom: 8 }}>
+                  <span class="soft">Disponible <Money v={st.available} /></span>
+                  <span class="muted">Uso {formatBp(st.utilizationBp, 0)}</span>
+                </div>
+                <Bar value={st.balance} max={a.creditCard?.creditLimit ?? 0} tone={(st.utilizationBp ?? 0) > 7000 ? 'warn' : 'accent'} />
+              </div>
+            )}
+          </div>
+          <p class="hint">El pago mínimo depende de la fórmula de tu banco y no se calcula. Pagar el monto para no generar intereses evita intereses ordinarios.</p>
+          {st.activePlans.length > 0 && (
+            <>
+              <div class="section"><h2>Meses sin intereses</h2></div>
+              <div class="card">
+                {st.activePlans.map((x) => (
+                  <div class="row">
+                    <div class="main">
+                      <div class="title">{x.plan.description}</div>
+                      <div class="subtitle">{x.billed} de {x.plan.months} mensualidades facturadas · <Money v={x.monthly} /> al mes</div>
+                      <div style={{ marginTop: 8 }}><Bar value={x.billed} max={x.plan.months} /></div>
+                    </div>
+                    <div class="end"><div class="a"><Money v={x.remaining} /></div><div class="b">por facturar</div></div>
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+        </Section>
+      )}
+      {a.kind === 'loan' && a.loan && <LoanPanel a={a} balance={bal} />}
+      <Section title="Movimientos">
+        <Activity accountId={a.id} />
+      </Section>
+      {sheet === 'edit' && <AccountForm edit={a} onClose={() => setSheet(null)} />}
+      {sheet === 'reconcile' && <Reconcile a={a} current={bal} onClose={() => setSheet(null)} />}
+      {sheet === 'loan' && <LoanPayment a={a} balance={bal} onClose={() => setSheet(null)} />}
+    </div>
+  );
+}
+
+function LoanPanel(p: { a: Account; balance: number }) {
+  const m = p.a.loan!;
+  const rate = parseRatePct(m.annualRatePct);
+  const paidPayments = store.ds.transactions.filter((t) => t.kind === 'loan_payment' && t.postings.some((x) => x.accountId === p.a.id)).length;
+  const remaining = Math.max(1, m.termMonths - paidPayments);
+  let rows: ReturnType<typeof amortizationSchedule> = [];
+  try {
+    rows = p.balance > 0 ? amortizationSchedule(p.balance, rate, remaining, { ivaOnInterest: !!m.ivaOnInterest }) : [];
+  } catch {
+    rows = [];
+  }
+  const tot = scheduleTotals(rows);
+  return (
+    <Section title="Proyección de liquidación">
+      <div class="card">
+        <div class="kv"><span class="k">Progreso</span><span>{formatBp(m.principal ? Math.round(((m.principal - p.balance) * 10000) / m.principal) : null, 0)} pagado</span></div>
+        <div style={{ padding: '0 16px 12px' }}><Bar value={m.principal - p.balance} max={m.principal} /></div>
+        <div class="kv"><span class="k">Pagos restantes estimados</span><span>{rows.length}</span></div>
+        <div class="kv"><span class="k">Pago mensual estimado</span><Money v={rows[0]?.payment ?? 0} /></div>
+        <div class="kv"><span class="k">Intereses por pagar{m.ivaOnInterest ? ' (+IVA)' : ''}</span><Money v={tot.interest + tot.iva} /></div>
+        <div class="kv"><span class="k">Tasa anual</span><span>{rate.toLocaleString('es-MX')} %</span></div>
+      </div>
+      <p class="hint">Proyección con el saldo actual, la tasa y los pagos restantes del plazo (sistema francés). Simula abonos a capital en Planeación.</p>
+    </Section>
+  );
+}
+
+function LoanPayment(p: { a: Account; balance: number; onClose: () => void }) {
+  const ds = store.ds;
+  const m = p.a.loan!;
+  const paid = ds.transactions.filter((t) => t.kind === 'loan_payment' && t.postings.some((x) => x.accountId === p.a.id)).length;
+  const remaining = Math.max(1, m.termMonths - paid);
+  let next = { principal: 0, interest: 0, iva: 0 };
+  try {
+    const r = amortizationSchedule(p.balance, parseRatePct(m.annualRatePct), remaining, { ivaOnInterest: !!m.ivaOnInterest })[0];
+    if (r) next = r;
+  } catch {
+    /* sin proyección */
+  }
+  const accounts = payingAccounts(ds).filter((x) => groupOf(x) === 'asset');
+  const [from, setFrom] = useState(accounts[0]?.id);
+  const [principal, setPrincipal] = useState(minorToInput(next.principal));
+  const [interest, setInterest] = useState(minorToInput(next.interest));
+  const [iva, setIva] = useState(minorToInput(next.iva));
+  const [date, setDate] = useState(today());
+  const total = (parseMoney(principal) ?? 0) + (parseMoney(interest) ?? 0) + (parseMoney(iva) ?? 0);
+  const save = async () => {
+    const f = ds.accounts.find((x) => x.id === from);
+    if (!f) return toast('Elige la cuenta de pago');
+    const ok = await attempt(
+      () => store.addTransaction(buildLoanPayment({ date, description: `Pago ${p.a.name}`, loan: p.a, from: f, principal: parseMoney(principal) ?? 0, interest: parseMoney(interest) ?? 0, iva: parseMoney(iva) ?? 0 })),
+      'Pago registrado',
+    );
+    if (ok) p.onClose();
+  };
+  return (
+    <Sheet title="Pago de crédito" onClose={p.onClose} action={{ label: 'Guardar', onClick: save, disabled: total <= 0 }}>
+      <p class="hint">Sugerido según la tabla de amortización. Ajústalo a lo que diga tu estado de cuenta.</p>
+      <Field label="Pagado desde">
+        <select class="input" value={from} onChange={(e) => setFrom((e.target as HTMLSelectElement).value)}>
+          {accounts.map((x) => <option value={x.id}>{x.name}</option>)}
+        </select>
+      </Field>
+      <Field label="Capital" hint="Reduce tu deuda; no es gasto."><Text inputMode="decimal" value={principal} onValue={setPrincipal} /></Field>
+      <Field label="Intereses" hint="Gasto financiero."><Text inputMode="decimal" value={interest} onValue={setInterest} /></Field>
+      <Field label="IVA sobre intereses"><Text inputMode="decimal" value={iva} onValue={setIva} /></Field>
+      <Field label="Fecha"><input class="input" type="date" value={date} onInput={(e) => setDate((e.target as HTMLInputElement).value)} /></Field>
+      <div class="kv" style={{ fontWeight: 650 }}><span>Total del pago</span><span class="num">{formatMoney(total)}</span></div>
+    </Sheet>
+  );
+}
+
+function Reconcile(p: { a: Account; current: number; onClose: () => void }) {
+  const [actual, setActual] = useState(minorToInput(p.current, p.a.currency));
+  const [against, setAgainst] = useState<'adjust' | 'expense'>('adjust');
+  const value = parseMoney(actual, p.a.currency);
+  const diff = value === null ? 0 : value - p.current;
+  const save = async () => {
+    if (value === null) return;
+    const cat = against === 'expense' ? store.ds.accounts.find((x) => x.system === `uncatExpense:${p.a.currency}`) : undefined;
+    const tx = buildAdjustment({ date: today(), account: p.a, currentDisplay: p.current, actual: value, ...(cat ? { against: cat } : {}) });
+    if (!tx) return p.onClose();
+    const ok = await attempt(() => store.addTransaction(tx), 'Saldo conciliado');
+    if (ok) p.onClose();
+  };
+  return (
+    <Sheet title="Conciliar saldo" onClose={p.onClose} action={{ label: 'Ajustar', onClick: save, disabled: value === null || diff === 0 }}>
+      <p class="soft">Escribe el saldo real que muestra tu banco o estado de cuenta. Caudal registrará la diferencia.</p>
+      <Field label={groupOf(p.a) === 'liability' ? 'Saldo real adeudado' : 'Saldo real'}>
+        <Text inputMode="decimal" value={actual} onValue={setActual} />
+      </Field>
+      <div class="kv"><span class="k">Saldo en Caudal</span><span class="num">{formatMoney(p.current, p.a.currency)}</span></div>
+      <div class="kv"><span class="k">Diferencia</span><span class={`num ${diff ? 'warn' : ''}`}>{formatMoney(diff, p.a.currency, { signed: true })}</span></div>
+      {diff !== 0 && groupOf(p.a) === 'asset' && diff < 0 && (
+        <>
+          <div class="section"><h2>¿Cómo registrar la diferencia?</h2></div>
+          <Seg value={against} onChange={setAgainst} options={[['adjust', 'Ajuste (no afecta gastos)'], ['expense', 'Gasto sin categoría']]} />
+          <p class="hint">Si la diferencia es un gasto que olvidaste registrar, elige gasto para que tus reportes lo reflejen.</p>
+        </>
+      )}
+    </Sheet>
+  );
+}
+
+const KIND_OPTIONS: AccountKind[] = ['checking', 'savings', 'cash', 'credit_card', 'investment', 'loan', 'property', 'vehicle', 'receivable', 'other_asset', 'other_liability'];
+
+export function AccountForm(p: { edit?: Account; onClose: () => void }) {
+  const e = p.edit;
+  const [name, setName] = useState(e?.name ?? '');
+  const [kind, setKind] = useState<AccountKind>(e?.kind ?? 'checking');
+  const [institution, setInstitution] = useState(e?.institution ?? '');
+  const [currency, setCurrency] = useState(e?.currency ?? 'MXN');
+  const [opening, setOpening] = useState('');
+  const [openingDate, setOpeningDate] = useState(today());
+  const [cutDay, setCutDay] = useState(String(e?.creditCard?.cutDay ?? ''));
+  const [dueDay, setDueDay] = useState(String(e?.creditCard?.dueDay ?? ''));
+  const [limit, setLimit] = useState(e?.creditCard?.creditLimit !== undefined ? minorToInput(e.creditCard.creditLimit) : '');
+  const [cardRate, setCardRate] = useState(e?.creditCard?.annualRatePct ?? '');
+  const [lPrincipal, setLPrincipal] = useState(e?.loan ? minorToInput(e.loan.principal) : '');
+  const [lRate, setLRate] = useState(e?.loan?.annualRatePct ?? '');
+  const [lTerm, setLTerm] = useState(String(e?.loan?.termMonths ?? ''));
+  const [lStart, setLStart] = useState(e?.loan?.startDate ?? today());
+  const [lIva, setLIva] = useState(e?.loan?.ivaOnInterest ?? true);
+  const [err, setErr] = useState('');
+  const isLiability = ['credit_card', 'loan', 'other_liability'].includes(kind);
+
+  const save = async () => {
+    setErr('');
+    try {
+      if (!name.trim()) throw new Error('Ponle un nombre a la cuenta');
+      const acc: Account = e ? { ...e } : makeAccount({ name: name.trim(), kind, currency });
+      acc.name = name.trim();
+      if (!e) acc.kind = kind;
+      if (institution.trim()) acc.institution = institution.trim();
+      else delete acc.institution;
+      if (kind === 'credit_card') {
+        const c = Number(cutDay);
+        const d = Number(dueDay);
+        if (!(c >= 1 && c <= 31) || !(d >= 1 && d <= 31)) throw new Error('Día de corte y día límite deben estar entre 1 y 31');
+        const lim = limit ? parseMoney(limit) : undefined;
+        acc.creditCard = { cutDay: c, dueDay: d, ...(lim ? { creditLimit: lim } : {}), ...(cardRate ? { annualRatePct: cardRate } : {}) };
+      }
+      if (kind === 'loan') {
+        const pr = parseMoney(lPrincipal);
+        if (!pr || pr <= 0) throw new Error('Indica el monto original del crédito');
+        parseRatePct(lRate);
+        const term = Number(lTerm);
+        if (!Number.isInteger(term) || term <= 0) throw new Error('Plazo en meses inválido');
+        acc.loan = { principal: pr, annualRatePct: lRate || '0', termMonths: term, startDate: lStart, ivaOnInterest: lIva };
+      }
+      const puts: Account[] = [acc];
+      if (!e) puts.push(...ensureSystemAccounts(store.ds.accounts, currency).filter((x) => !store.ds.accounts.some((y) => y.id === x.id)));
+      const txs = [];
+      const ob = opening ? parseMoney(opening, currency) : kind === 'loan' && !e ? acc.loan!.principal : null;
+      if (!e && ob) txs.push(buildOpening({ date: openingDate, account: acc, amount: ob }));
+      await store.apply({ put: { accounts: puts, transactions: txs } });
+      toast(e ? 'Cuenta actualizada' : 'Cuenta creada');
+      p.onClose();
+      if (!e) go(`cuentas/${acc.id}`);
+    } catch (x) {
+      setErr((x as Error).message);
+    }
+  };
+
+  const archive = async () => {
+    if (!e) return;
+    await attempt(() => store.saveAccount({ ...e, archived: !e.archived }), e.archived ? 'Cuenta restaurada' : 'Cuenta archivada');
+    p.onClose();
+  };
+  const remove = async () => {
+    if (!e || !confirm(`¿Eliminar "${e.name}"? Solo es posible si no tiene movimientos.`)) return;
+    if (await attempt(() => store.deleteAccount(e.id), 'Cuenta eliminada')) {
+      p.onClose();
+      go('cuentas');
+    }
+  };
+
+  return (
+    <Sheet title={e ? 'Editar cuenta' : 'Nueva cuenta'} onClose={p.onClose} action={{ label: 'Guardar', onClick: save }}>
+      {!e && (
+        <Field label="Tipo">
+          <select class="input" value={kind} onChange={(x) => setKind((x.target as HTMLSelectElement).value as AccountKind)}>
+            {KIND_OPTIONS.map((k) => <option value={k}>{KIND_LABEL[k]}</option>)}
+          </select>
+        </Field>
+      )}
+      <Field label="Nombre"><Text value={name} onValue={setName} placeholder={kind === 'credit_card' ? 'Ej. Tarjeta Platino' : 'Ej. Cuenta nómina'} maxLength={60} /></Field>
+      <Field label="Institución (opcional)"><Text value={institution} onValue={setInstitution} maxLength={60} /></Field>
+      {!e && (
+        <Field label="Moneda">
+          <select class="input" value={currency} onChange={(x) => setCurrency((x.target as HTMLSelectElement).value)}>
+            {['MXN', 'USD', 'EUR', 'CAD'].map((c) => <option>{c}</option>)}
+          </select>
+        </Field>
+      )}
+      {!e && kind !== 'loan' && (
+        <>
+          <Field label={isLiability ? 'Saldo que debes hoy' : kind === 'investment' ? 'Efectivo disponible en la cuenta' : 'Saldo actual'} hint={kind === 'investment' ? 'Registra tus instrumentos después en Inversiones.' : 'Se registra como saldo inicial, no como ingreso.'}>
+            <Text inputMode="decimal" value={opening} onValue={setOpening} placeholder="0.00" />
+          </Field>
+          <Field label="Fecha del saldo"><input class="input" type="date" value={openingDate} onInput={(x) => setOpeningDate((x.target as HTMLInputElement).value)} /></Field>
+        </>
+      )}
+      {kind === 'credit_card' && (
+        <>
+          <div class="grid2">
+            <Field label="Día de corte"><Text inputMode="numeric" value={cutDay} onValue={setCutDay} placeholder="Ej. 5" /></Field>
+            <Field label="Día límite de pago"><Text inputMode="numeric" value={dueDay} onValue={setDueDay} placeholder="Ej. 25" /></Field>
+          </div>
+          <Field label="Límite de crédito"><Text inputMode="decimal" value={limit} onValue={setLimit} /></Field>
+          <Field label="Tasa anual (informativa, %)"><Text inputMode="decimal" value={cardRate} onValue={setCardRate} /></Field>
+        </>
+      )}
+      {kind === 'loan' && (
+        <>
+          <Field label="Monto original"><Text inputMode="decimal" value={lPrincipal} onValue={setLPrincipal} /></Field>
+          <div class="grid2">
+            <Field label="Tasa anual %"><Text inputMode="decimal" value={lRate} onValue={setLRate} /></Field>
+            <Field label="Plazo (meses)"><Text inputMode="numeric" value={lTerm} onValue={setLTerm} /></Field>
+          </div>
+          <Field label="Fecha del primer pago"><input class="input" type="date" value={lStart} onInput={(x) => setLStart((x.target as HTMLInputElement).value)} /></Field>
+          <div class="card"><Toggle label="IVA sobre intereses (16 %)" sub="Común en créditos al consumo en México" checked={lIva} onChange={setLIva} /></div>
+          {!e && (
+            <Field label="Saldo insoluto hoy" hint="Lo que debes actualmente; si es nuevo, el monto original.">
+              <Text inputMode="decimal" value={opening} onValue={setOpening} placeholder={lPrincipal || '0.00'} />
+            </Field>
+          )}
+        </>
+      )}
+      {err && <div class="error-text" role="alert">{err}</div>}
+      {e && !e.system && (
+        <div class="btn-row" style={{ marginTop: 18 }}>
+          <button class="btn" onClick={archive}>{e.archived ? 'Restaurar' : 'Archivar'}</button>
+          <button class="btn danger" onClick={remove}>Eliminar</button>
+        </div>
+      )}
+    </Sheet>
+  );
+}
+
